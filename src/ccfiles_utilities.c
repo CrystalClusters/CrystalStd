@@ -181,36 +181,58 @@ CCINT32 fs_rename_path(const char *from, const char *to)
 
 CCBOOL fs_file_exists(const char *path)
 {
+#ifdef CC_WINDOWS
+    struct _stat64 st;
+    return (_stat64(path, &st) == 0) ? CCTRUE : CCFALSE;
+#else
     struct stat st;
     return (stat(path, &st) == 0) ? CCTRUE : CCFALSE;
+#endif
 }
 
 CCBOOL fs_is_dir_path(const char *path)
 {
+#ifdef CC_WINDOWS
+    struct _stat64 st;
+    if (_stat64(path, &st) != 0)
+        return CCFALSE;
+    return ((st.st_mode & _S_IFDIR) != 0) ? CCTRUE : CCFALSE;
+#else
     struct stat st;
     if (stat(path, &st) != 0)
         return CCFALSE;
-#ifdef CC_WINDOWS
-    return ((st.st_mode & _S_IFDIR) != 0) ? CCTRUE : CCFALSE;
-#else
     return S_ISDIR(st.st_mode) ? CCTRUE : CCFALSE;
 #endif
 }
 
 CCUINT64 fs_file_size(const char *path)
 {
+#ifdef CC_WINDOWS
+    struct _stat64 st;
+    if (_stat64(path, &st) != 0)
+        return 0;
+    return (CCUINT64)st.st_size;
+#else
     struct stat st;
     if (stat(path, &st) != 0)
         return 0;
     return (CCUINT64)st.st_size;
+#endif
 }
 
 CCUINT64 fs_file_mtime(const char *path)
 {
+#ifdef CC_WINDOWS
+    struct _stat64 st;
+    if (_stat64(path, &st) != 0)
+        return 0;
+    return (CCUINT64)st.st_mtime;
+#else
     struct stat st;
     if (stat(path, &st) != 0)
         return 0;
     return (CCUINT64)st.st_mtime;
+#endif
 }
 
 // 逐级创建目录（`/` 或 `\` 分隔，已归一为 `/`）；路径长度只受内存约束。
