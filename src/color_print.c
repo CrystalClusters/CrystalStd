@@ -20,8 +20,14 @@
 #include <unistd.h>
 #endif
 
+#ifdef CC_ANDROID_NDK
+#include <android/log.h>
+#define CC_ANDROID_LOG_TAG "CrystalCluster"
+#endif
+
 #define MAX_OUT_BUFFER 512
 
+#ifndef CC_ANDROID_NDK
 // 颜色查找表
 // 索引 0（CC_DEFAULT）表示“复位该项为终端默认色”：前景 39 / 背景 49（标准 SGR）
 static const char *fg_ansi[16] = {
@@ -32,6 +38,7 @@ static const char *bg_ansi[16] = {
     "49", "41", "42", "43", "44", "45", "46", "47",
     "100", "101", "102", "103", "104", "105", "106", "107"
 };
+#endif
 
 #ifdef CC_WINDOWS
 static const WORD fg_win32[16] = {
@@ -80,6 +87,39 @@ static CCBOOL mode_saved     = CCFALSE;
 static CCBOOL ansi_enabled   = CCFALSE;
 static CCBOOL console_inited = CCFALSE;
 
+#ifdef CC_ANDROID_NDK
+// 当前线程、当前行在 Android Logcat 下的最高优先级（0 表示尚未由非默认前景色指定）
+static __thread int g_ndk_line_prio = 0;
+
+static int ndk_prio_from_fg(CCUINT32 fg)
+{
+    switch (fg)
+    {
+    case 1:
+    case 9:
+        return ANDROID_LOG_ERROR;
+    case 3:
+    case 5:
+    case 11:
+    case 13:
+        return ANDROID_LOG_WARN;
+    case 8:
+        return ANDROID_LOG_DEBUG;
+    default:
+        return ANDROID_LOG_INFO;
+    }
+}
+
+static void ndk_update_line_prio(CCUINT32 fg)
+{
+    if (fg == 0)
+        return;
+    int prio = ndk_prio_from_fg(fg);
+    if (prio > g_ndk_line_prio)
+        g_ndk_line_prio = prio;
+}
+#endif
+
 void init_console(void)
 {
     if (console_inited)
@@ -103,6 +143,9 @@ void init_console(void)
         if (SetConsoleMode(hConsole, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING))
             ansi_enabled = CCTRUE;
     }
+#elif defined(CC_ANDROID_NDK)
+    // Android NDK APP 模式下输出直通 Logcat，不启用终端 ANSI 序列
+    ansi_enabled = CCFALSE;
 #else
     if (isatty(STDOUT_FILENO))
     {
@@ -134,6 +177,27 @@ void deinit_console(void)
     console_inited = CCFALSE;
 }
 
+// flush 输出缓冲中尚未写入的字符
+static inline void flush_buffer(
+    char *out_buffer,
+    CCUINT32 *p_buffer_counter,
+    CCUINT32 *p_counter
+)
+{
+    if (*p_buffer_counter > 0)
+    {
+#ifdef CC_ANDROID_NDK
+        int prio = g_ndk_line_prio ? g_ndk_line_prio : ANDROID_LOG_INFO;
+        out_buffer[*p_buffer_counter] = '\0';
+        __android_log_write(prio, CC_ANDROID_LOG_TAG, out_buffer);
+#else
+        fwrite(out_buffer, *p_buffer_counter, 1, stdout);
+#endif
+        *p_counter += *p_buffer_counter;
+        *p_buffer_counter = 0;
+    }
+}
+
 static inline void buffer_append_chars(
     const char *src,
     CCUINT32 len,
@@ -147,27 +211,8 @@ static inline void buffer_append_chars(
     {
         // 缓冲写满检测
         if (*p_buffer_counter >= MAX_OUT_BUFFER)
-        {
-            fwrite(out_buffer, *p_buffer_counter, 1, stdout);
-            *p_counter += *p_buffer_counter;
-            *p_buffer_counter = 0;
-        }
+            flush_buffer(out_buffer, p_buffer_counter, p_counter);
         out_buffer[(*p_buffer_counter)++] = src[i++];
-    }
-}
-
-// flush 输出缓冲中尚未写入的字符
-static inline void flush_buffer(
-    char *out_buffer,
-    CCUINT32 *p_buffer_counter,
-    CCUINT32 *p_counter
-)
-{
-    if (*p_buffer_counter > 0)
-    {
-        fwrite(out_buffer, *p_buffer_counter, 1, stdout);
-        *p_counter += *p_buffer_counter;
-        *p_buffer_counter = 0;
     }
 }
 
@@ -185,6 +230,7 @@ static inline CCUINT32 hex2int(char c)
     return 16;
 }
 
+#ifndef CC_ANDROID_NDK
 /**
  * 输出 ANSI 颜色序列到 stdout（vt_enabled 为真时调用）。
  * fg/bg 为 0（CC_DEFAULT）时对应输出 39/49，即复位该项为默认色。
@@ -203,6 +249,7 @@ static void write_ansi_color(CCUINT32 fg, CCUINT32 bg)
     fwrite(bg_ansi[bg], bg_len, 1, stdout);
     fwrite("m", 1, 1, stdout);
 }
+#endif
 
 #ifdef CC_WINDOWS
 #define CC_FG_MASK (WORD)(FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE | FOREGROUND_INTENSITY)
@@ -244,6 +291,14 @@ static void set_color(
     CCUINT32 *p_counter
 )
 {
+#ifdef CC_ANDROID_NDK
+    // Logcat 无行内 ANSI 颜色概念，保持同一行缓冲不断裂，仅升级当前行日志优先级
+    CC_UNUSED(bg);
+    CC_UNUSED(out_buffer);
+    CC_UNUSED(p_buffer_counter);
+    CC_UNUSED(p_counter);
+    ndk_update_line_prio(fg);
+#else
     flush_buffer(out_buffer, p_buffer_counter, p_counter);
     if (ansi_enabled)
         write_ansi_color(fg, bg);
@@ -251,9 +306,10 @@ static void set_color(
     else
         write_win32_color(fg, bg);
 #else
-    // 非 Windows 且 VT 不可用（理论上不会发生）：静默跳过
+    // 非 Windows 且 VT 不可用：静默跳过
     (void)fg;
     (void)bg;
+#endif
 #endif
 }
 
@@ -262,12 +318,17 @@ static void set_color(
  */
 static void reset_color(char *out_buffer, CCUINT32 *p_buffer_counter, CCUINT32 *p_counter)
 {
+#ifdef CC_ANDROID_NDK
+    flush_buffer(out_buffer, p_buffer_counter, p_counter);
+    g_ndk_line_prio = 0;
+#else
     flush_buffer(out_buffer, p_buffer_counter, p_counter);
     if (ansi_enabled)
         fwrite("\033[0m", 4, 1, stdout);
 #ifdef CC_WINDOWS
     else
         write_win32_reset();
+#endif
 #endif
 }
 
@@ -284,6 +345,20 @@ static inline void newline_recolor(
     CCUINT32 *p_counter
 )
 {
+#ifdef CC_ANDROID_NDK
+    CC_UNUSED(cur_bg);
+    if (*p_buffer_counter > 0)
+    {
+        flush_buffer(out_buffer, p_buffer_counter, p_counter);
+    }
+    else
+    {
+        int prio = g_ndk_line_prio ? g_ndk_line_prio : ANDROID_LOG_INFO;
+        __android_log_write(prio, CC_ANDROID_LOG_TAG, "");
+    }
+    g_ndk_line_prio = (cur_fg != 0) ? ndk_prio_from_fg(cur_fg) : 0;
+    (*p_counter)++;
+#else
     flush_buffer(out_buffer, p_buffer_counter, p_counter);
     if (ansi_enabled)
     {
@@ -304,6 +379,7 @@ static inline void newline_recolor(
     }
     // 换行符是可见字符，计入返回值（不含 ANSI 转义码）
     (*p_counter)++;
+#endif
 }
 
 /**
@@ -319,11 +395,7 @@ static inline CCUINT32 fmt_char(
     char c = (char)va_arg(*p_args, CCINT32);
     // 缓冲写满检测
     if (*p_buffer_counter >= MAX_OUT_BUFFER)
-    {
-        fwrite(out_buffer, *p_buffer_counter, 1, stdout);
-        *p_counter += *p_buffer_counter;
-        *p_buffer_counter = 0;
-    }
+        flush_buffer(out_buffer, p_buffer_counter, p_counter);
     out_buffer[(*p_buffer_counter)++] = c;
     return 2;
 }
@@ -396,11 +468,7 @@ static inline void append_decimal(
     {
         len--;
         if (*p_buffer_counter >= MAX_OUT_BUFFER)
-        {
-            fwrite(out_buffer, *p_buffer_counter, 1, stdout);
-            *p_counter += *p_buffer_counter;
-            *p_buffer_counter = 0;
-        }
+            flush_buffer(out_buffer, p_buffer_counter, p_counter);
         out_buffer[(*p_buffer_counter)++] = tmp[len];
     }
 }
@@ -427,11 +495,7 @@ static inline void append_hex(
     for (CCINT32 j = (CCINT32)digits - 1; j >= 0; j--)
     {
         if (*p_buffer_counter >= MAX_OUT_BUFFER)
-        {
-            fwrite(out_buffer, *p_buffer_counter, 1, stdout);
-            *p_counter += *p_buffer_counter;
-            *p_buffer_counter = 0;
-        }
+            flush_buffer(out_buffer, p_buffer_counter, p_counter);
         out_buffer[(*p_buffer_counter)++] = hex[j];
     }
 }
@@ -1057,8 +1121,13 @@ static void fmt_string_spec(
     for (i = 0; i < n; i++)
     {
         char c = str[i];
+#ifdef CC_ANDROID_NDK
+        if (c == '\n')
+            newline_recolor(cur_fg, cur_bg, out_buffer, p_buffer_counter, p_counter);
+#else
         if (c == '\n' && (cur_fg != 0 || cur_bg != 0))
             newline_recolor(cur_fg, cur_bg, out_buffer, p_buffer_counter, p_counter);
+#endif
         else
             buffer_append_chars(&c, 1, out_buffer, p_buffer_counter, p_counter);
     }
@@ -1193,13 +1262,16 @@ CCINT32 color_print(const char *pattern, ...)
 {
     va_list args;
     va_start(args, pattern);
-    // 输出缓冲
+    // 输出缓冲（预留 1 字节供 Android Logcat 结尾补 '\0'）
     CCUINT32 buffer_counter = 0, counter = 0;
-    char out_buffer[MAX_OUT_BUFFER];
+    char out_buffer[MAX_OUT_BUFFER + 1];
     // 颜色修改追踪旗标
     CCBOOL color_modified = CCFALSE;
     // 当前生效的颜色（0=默认），跨行时在 \n 后重新应用，防止背景色填充行尾空白
     CCUINT32 cur_fg = 0, cur_bg = 0;
+#ifdef CC_ANDROID_NDK
+    g_ndk_line_prio = 0;
+#endif
     // 滑动指针头
     const char *current = pattern;
     // 逐字符解析
@@ -1212,8 +1284,12 @@ CCINT32 color_print(const char *pattern, ...)
             )
         )
             continue;
-        // 遇到换行：flush + 重置背景色（防行尾填充）→ 输出 \n → 重新应用当前颜色（内联函数内含计数）
+        // 遇到换行：终端模式下仅在有颜色时逐行重置防行尾填充；NDK 模式下按行刷入 Logcat
+#ifdef CC_ANDROID_NDK
+        if (*current == '\n')
+#else
         if (*current == '\n' && (cur_fg != 0 || cur_bg != 0))
+#endif
         {
             newline_recolor(cur_fg, cur_bg, out_buffer, &buffer_counter, &counter);
             current++;
@@ -1221,24 +1297,19 @@ CCINT32 color_print(const char *pattern, ...)
         }
         // 普通的输出环节
         if (buffer_counter >= MAX_OUT_BUFFER)
-        {
-            fwrite(out_buffer, buffer_counter, 1, stdout);
-            counter += buffer_counter;
-            buffer_counter = 0;
-        }
+            flush_buffer(out_buffer, &buffer_counter, &counter);
         out_buffer[buffer_counter++] = *current;
         // 指针头递增
         current++;
     }
     if (buffer_counter > 0)
-    {
-        fwrite(out_buffer, buffer_counter, 1, stdout);
-        counter += buffer_counter;
-        buffer_counter = 0; // 清零，避免 reset_color 内部的 flush_buffer 重复写出尾部
-    }
+        flush_buffer(out_buffer, &buffer_counter, &counter);
     // 若颜色曾被修改，恢复终端默认颜色
     if (color_modified)
         reset_color(out_buffer, &buffer_counter, &counter);
+#ifdef CC_ANDROID_NDK
+    g_ndk_line_prio = 0;
+#endif
     //
     va_end(args);
     return counter;

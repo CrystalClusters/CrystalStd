@@ -133,10 +133,10 @@ color_print使用fwrite写stdout输出字符，为了减少调用开销，内部
 **错误处理：**
 在`%c_HH`控制符中，如果 `NN` 中有任意一个非法 hex 字符（不在0\~9、a\~f、A\~F范围内），则回退为`%c`格式控制符。`%c`之后的`_HH`部分按普通字符输出处理。
 
-**颜色控制后端：**
-||ANSI 路径|Win32 Console API 路径|
-|---|---|---|
-|触发条件|VT 启用成功 / Linux、Android 终端|VT 启用失败（Win7 等）|
-|颜色设置|fwrite("\033[XXm")|SetConsoleTextAttribute(hOut, attr)|
-|重置|fwrite("\033[0m")|SetConsoleTextAttribute(hOut, original_attrs)|
-|缓冲|直接写 stdout|直接操作控制台句柄|
+**颜色控制与平台输出后端：**
+||ANSI 路径|Win32 Console API 路径|Android NDK Logcat 路径|
+|---|---|---|---|
+|触发条件|VT 启用成功 / Linux、Termux（`CC_TERMUX`）终端|VT 启用失败（旧版 Windows 等）|Android NDK（`CC_ANDROID_NDK`，未定义 `CC_TERMUX`）|
+|颜色/级别映射|`fwrite("\033[XXm")`|`SetConsoleTextAttribute(hOut, attr)`|前景色映射为 `ANDROID_LOG_ERROR`（红）、`WARN`（黄/品红）、`DEBUG`（灰）、`INFO`（其余）|
+|重置|`fwrite("\033[0m")`|`SetConsoleTextAttribute(hOut, original_attrs)`|换行或调用结束时复位行级优先级|
+|输出目标|直接写 `stdout`|直接写 `stdout` + 控制台句柄|按行调用 `__android_log_write`（Tag: `CrystalCluster`，宿主需链接 `-llog`）|

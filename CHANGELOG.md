@@ -2,6 +2,12 @@
 
 每次发版在本文件顶部追加一节。
 
+## v1.1.1（2026-12-13）
+
+- 模块：crystal_cluster、color_print、ccalloc。
+- 变更：建立 Android NDK（`CC_ANDROID_NDK`）与 Termux 终端（`CC_TERMUX`）双目标区分；NDK 目标下 `color_print` 按行直通 Android Logcat（`__android_log_write`，映射前景色至日志优先级，宿主链接 `-llog`），Termux 目标维持 `stdout` ANSI 输出；`ccalloc` 内部结构补齐 32 位平台对齐填充，兼容 `android_arm32` 等 32 位目标并统一启用 64 位文件偏移（`_FILE_OFFSET_BITS=64`）。
+- 构建：新增 Linux 一站式全平台交叉编译与发行脚本 `release.sh`（支持 `linux_amd64`、`windows_amd64`、`android_arm64`、`android_arm32`、`android_x86_64`、`android_arm64_termux` 及 `--verify-link` 全平台链接校验）；Termux 本机 `build.sh` 自动识别为 `android_arm64_termux`。
+
 ## v1.1.0（2026-11-28）
 
 - 模块：ccpath、cc_encoding、cchost、cc_hash、ccfiles。

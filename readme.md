@@ -1,6 +1,6 @@
 # CrystalStd-水晶簇标准库
 
-> v1.1.0 · [版本发行说明](CHANGELOG.md)
+> v1.1.1 · [版本发行说明](CHANGELOG.md)
 
 该标准库是专为水晶簇件体系设计的二进制标准解决方案，纯C编写。用于替代 crystal clusters 体系内对C标准库的直接引用，增强开发可控性和一致性。此解决方案跨平台，支持amd64、arm64等指令集，Linux、Windows、Android等平台。
 
@@ -65,7 +65,36 @@ for /r src %%s in (*.c) do ...
 
 **注意：**
 
-> 链接 `libCrystalStd.a` 时需加 `-Wl,--whole-archive ... -Wl,--no-whole-archive`（或 `-Wl,-u,_inner_init_ -Wl,-u,_inner_deinit_`），否则 `crystal_std.c` 的 **自动初始化/逆初始化** 会被归档抽取规则丢弃。详见[开发手册](docs/开发手册.md)。
+> - 链接 `libCrystalStd.a` 时需加 `-Wl,--whole-archive ... -Wl,--no-whole-archive`（或 `-Wl,-u,_init_crystal_std_ -Wl,-u,_deinit_crystal_std_`），否则 `crystal_std.c` 的 **自动初始化/逆初始化** 会被归档抽取规则丢弃。详见[开发手册](docs/开发手册.md)。
+> - Android NDK 目标（`android_arm64` / `android_arm32` / `android_x86_64`）将 `color_print` 输出至 Android Logcat，宿主链接时须加上 `-llog`；Android Termux 终端目标（`android_arm64_termux`，编译含 `-DCC_TERMUX`）保持 `stdout` 终端输出，无需 `-llog`。
+
+## Linux 一站式全平台交叉编译与发行构建
+
+在配齐便携 `toolchain/`（包含 `x86-64-glibc-stable`、`mingw-gcc-cross`、`android-ndk-llvm`，支持目录软链接复用，无需配置系统环境变量）的 Linux `x86_64` 宿主机上，可零外部构建器依赖直接生成多平台纯净发行包：
+
+```bash
+# 一键生成全平台发行包
+bash release.sh
+
+# 发行前额外执行全平台测试与演示程序交叉链接校验
+bash release.sh --verify-link
+```
+
+**发行产物结构（位于 `release/CrystalStd-v<版本>/`）：**
+
+```text
+release/CrystalStd-v1.1.1/
+├── include/                  对外公共头文件
+├── linux_amd64_bin/          Linux x86_64 (glibc) 静态库
+├── windows_amd64_bin/        Windows x86_64 (MinGW64 UCRT) 静态库
+├── android_arm64_bin/        Android arm64-v8a (NDK API 24, Logcat) 静态库
+├── android_arm32_bin/        Android armeabi-v7a (NDK API 24, Logcat) 静态库
+├── android_x86_64_bin/       Android x86_64 (NDK API 24, Logcat) 静态库
+├── android_arm64_termux_bin/ Android Termux arm64 (-DCC_TERMUX, stdout) 静态库
+├── docs/                     开发与模块文档（不含测试文档）
+├── CHANGELOG.md
+└── LICENSE
+```
 
 **产物：**
 

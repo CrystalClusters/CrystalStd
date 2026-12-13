@@ -12,9 +12,25 @@ CC_BUILD_CFLAGS="${2:-}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "${ROOT}"
 
-BIN_DIR="out/${PFX}_bin"
+CC_BIN="${CC:-gcc}"
+BIN_DIR="${CC_BIN_DIR:-out/${PFX}_bin}"
 LIB="${BIN_DIR}/libCrystalStd.a"
 SRC="tests/test.c"
+EXE_SUFFIX=""
+EXTRA_LIBS="-pthread"
+
+case "${PFX}" in
+    windows_*)
+        EXE_SUFFIX=".exe"
+        EXTRA_LIBS="-lws2_32 -liphlpapi"
+        ;;
+    android_*_termux)
+        EXTRA_LIBS="-ldl -lm"
+        ;;
+    android_*)
+        EXTRA_LIBS="-ldl -lm -llog"
+        ;;
+esac
 
 if [ ! -f "${LIB}" ]; then
     echo "[错误] 找不到静态库: ${LIB}，请先执行 build_lib"
@@ -26,8 +42,12 @@ if [ ! -f "${SRC}" ]; then
 fi
 
 # 收集源码
-SRC=$(find ./tests -name '*.c')
+SRCS=()
+while IFS= read -r f; do
+    [ -n "${f}" ] || continue
+    SRCS+=("${f}")
+done < <(find ./tests -name '*.c' | LC_ALL=C sort)
 
-gcc ${SRC} -o ${BIN_DIR}/test -Iinclude -Isrc ${CC_BUILD_CFLAGS} \
-    -Wl,--whole-archive "${LIB}" -Wl,--no-whole-archive -pthread
-echo "已生成测试程序：${BIN_DIR}/test"
+"${CC_BIN}" "${SRCS[@]}" -o "${BIN_DIR}/test${EXE_SUFFIX}" -Iinclude -Isrc ${CC_BUILD_CFLAGS} \
+    -Wl,--whole-archive "${LIB}" -Wl,--no-whole-archive ${EXTRA_LIBS}
+echo "已生成测试程序：${BIN_DIR}/test${EXE_SUFFIX}"

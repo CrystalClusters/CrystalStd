@@ -12,8 +12,24 @@ CC_BUILD_CFLAGS="${2:-}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "${ROOT}"
 
-BIN_DIR="out/${PFX}_bin"
+CC_BIN="${CC:-gcc}"
+BIN_DIR="${CC_BIN_DIR:-out/${PFX}_bin}"
 LIB="${BIN_DIR}/libCrystalStd.a"
+EXE_SUFFIX=""
+EXTRA_LIBS="-pthread"
+
+case "${PFX}" in
+    windows_*)
+        EXE_SUFFIX=".exe"
+        EXTRA_LIBS="-lws2_32 -liphlpapi"
+        ;;
+    android_*_termux)
+        EXTRA_LIBS="-ldl -lm"
+        ;;
+    android_*)
+        EXTRA_LIBS="-ldl -lm -llog"
+        ;;
+esac
 
 if [ ! -f "${LIB}" ]; then
     echo "[错误] 找不到静态库: ${LIB}，请先执行 build_lib"
@@ -67,9 +83,9 @@ build_target() {
         return 1
     fi
 
-    echo "生成演示程序：${name}_demo"
-    gcc "${srcs[@]}" -o "${BIN_DIR}/${name}_demo" "${incs[@]}" ${CC_BUILD_CFLAGS} \
-        -Wl,--whole-archive "${LIB}" -Wl,--no-whole-archive -pthread
+    echo "生成演示程序：${name}_demo${EXE_SUFFIX}"
+    "${CC_BIN}" "${srcs[@]}" -o "${BIN_DIR}/${name}_demo${EXE_SUFFIX}" "${incs[@]}" ${CC_BUILD_CFLAGS} \
+        -Wl,--whole-archive "${LIB}" -Wl,--no-whole-archive ${EXTRA_LIBS}
 }
 
 COUNT=0

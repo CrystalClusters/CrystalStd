@@ -22,6 +22,12 @@ echo "编译选项：${CC_BUILD_CFLAGS}"
 # 平台检测
 PLATFORM_STR="$(bash "$(dirname "$0")/scripts/detect.sh")"
 
+case "${PLATFORM_STR}" in
+    *_termux)
+        CC_BUILD_CFLAGS="${CC_BUILD_CFLAGS} -DCC_TERMUX"
+        ;;
+esac
+
 echo "当前平台为：【${PLATFORM_STR}】"
 
 # 工具链检测：未通过则中止构建
