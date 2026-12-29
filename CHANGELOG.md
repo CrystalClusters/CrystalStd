@@ -2,6 +2,11 @@
 
 每次发版在本文件顶部追加一节。
 
+## v1.1.2（2026-12-29）
+
+- 模块：ccfiles。
+- 变更：`ccfiles_create_file` 补齐既有虚拟文件节点缺失的物理实体；底层 `fopen` 错误映射为 `CC_FS_ERR_NOENT`、`CC_FS_ERR_PERM` 或 `CC_FS_ERR_NOSPACE`；新增同名文件反复删除重建回归测试 `FS-API-008`。
+
 ## v1.1.1（2026-12-13）
 
 - 模块：crystal_cluster、color_print、ccalloc。

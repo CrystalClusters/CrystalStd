@@ -1,6 +1,6 @@
 # CrystalStd-水晶簇标准库
 
-> v1.1.1 · [版本发行说明](CHANGELOG.md)
+> v1.1.2 · [版本发行说明](CHANGELOG.md)
 
 该标准库是专为水晶簇件体系设计的二进制标准解决方案，纯C编写。用于替代 crystal clusters 体系内对C标准库的直接引用，增强开发可控性和一致性。此解决方案跨平台，支持amd64、arm64等指令集，Linux、Windows、Android等平台。
 
@@ -93,7 +93,7 @@ bash release.sh --verify-link
 **发行产物结构（位于 `release/CrystalStd-v<版本>/`）：**
 
 ```text
-release/CrystalStd-v1.1.1/
+release/CrystalStd-v1.1.2/
 ├── include/                  对外公共头文件
 ├── linux_amd64_bin/          Linux x86_64 (glibc) 静态库
 ├── windows_amd64_bin/        Windows x86_64 (MinGW64 UCRT) 静态库
