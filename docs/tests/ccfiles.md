@@ -309,3 +309,17 @@ VFS 物理副作用优先在测试进程内用 `fopen` / `fread` / `stat` / `_st
 - 平台：all
 - 级别：quick
 - 代码：`tests/ccfiles.c` · `CC_CASE("FS-RMRFROOT-001")`
+
+## FS-API-008 外部删除后同名文件重建
+
+- 状态：已实现
+- 前置：`/rebuild` 挂载到输出目录下的真实目录；每轮使用独立探针。
+- 步骤：创建 `/rebuild/font.ctf`，写入 320 字节，刷盘并销毁探针；通过宿主接口读取校验，
+  随后删除文件和目录；重建目录并重新挂载 `/rebuild`；第二轮先打开残留节点并写入，
+  再调用 `create_file`、`open`、写入、刷盘并销毁探针；检查宿主持久内容。
+- 预期：物理文件缺失时，残留节点写入返回 `CC_FS_ERR_NOENT`；同名 `create_file`
+  补建物理实体，后续写入返回 320，两轮宿主读取内容都与轮次数据一致。
+- 真值来源：规范 + 宿主文件内容。
+- 平台：all
+- 级别：quick
+- 代码：`tests/ccfiles.c` · `CC_CASE("FS-API-008")`

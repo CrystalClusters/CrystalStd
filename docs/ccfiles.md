@@ -140,9 +140,9 @@ CCINT32  ccfiles_stat(CCFiles *fs, const char *v_path, CCFsStat *out);          
 - **ccfiles_open：**
 `CC_FS_OK`；`CC_FS_ERR_PARAM`；`CC_FS_ERR_NOENT`；`CC_FS_ERR_ISDIR`（是目录）。
 - **ccfiles_read：**
-实际读取字节数（`0..size`）；失败返回负的 `CCFsResult`（如 `CC_FS_ERR_PROTECT` / `CC_FS_ERR_IO`）。
+实际读取字节数（`0..size`）；失败返回负的 `CCFsResult`（如 `CC_FS_ERR_NOENT` / `CC_FS_ERR_PROTECT` / `CC_FS_ERR_PERM` / `CC_FS_ERR_IO`）。
 - **ccfiles_write：**
-实际写入字节数；失败返回负的 `CCFsResult`（如 `CC_FS_ERR_PROTECT` / `CC_FS_ERR_NOSPACE`）。
+实际写入字节数；失败返回负的 `CCFsResult`（如 `CC_FS_ERR_NOENT` / `CC_FS_ERR_PROTECT` / `CC_FS_ERR_PERM` / `CC_FS_ERR_NOSPACE`）。
 - **ccfiles_flush：**
 `CC_FS_OK`；`CC_FS_ERR_IO`（落盘失败）。
 - **ccfiles_stat：**
@@ -282,7 +282,7 @@ CCINT32 ccfiles_unpack(CCFiles *fs, const char *v_path, const char *real_path); 
 `CC_FS_OK`；`CC_FS_ERR_PARAM`；`CC_FS_ERR_NOENT`；`CC_FS_ERR_EXIST`（目标已存在）；`CC_FS_ERR_NOSPACE`；`CC_FS_ERR_IO`。
 
 **注意事项（对齐 shell 习惯）：**
-- `create_file`：创建并立即在物理层落一个空文件（已存在的同名物理文件内容保持不变），返回的探针自动指向它；未显式挂载时自动沿用上级挂载链路；物理创建失败返回 `CC_FS_ERR_IO` 并回滚虚拟节点。
+- `create_file`：创建并立即在物理层落一个空文件，返回的探针自动指向它；同名物理文件存在时保持原内容不变，同名虚拟文件节点的物理实体缺失时补建空文件；未显式挂载时自动沿用上级挂载链路；物理创建失败返回对应错误并回滚新建的虚拟节点。
 - `create_dir` 同 `mkdir`：立即在虚拟树与物理层同时建立目录（含缺失的上级）；已存在同名文件或目录返回 `CC_FS_ERR_EXIST`；物理创建失败返回 `CC_FS_ERR_IO` 并回滚虚拟节点。
 - `remove` 同 `rm`：删除文件或空目录；非空目录返回 `CC_FS_ERR_NOTEMPTY`（需先删子项）；包节点返回 `CC_FS_ERR_PROTECT`。
 - `remove_recursive` 同 `rm -rf`：递归删除任意子树（文件 / 非空目录）；路径不存在返回 `OK`（`-f`）；`/` 等价 `rm -rf /*`——清空根所有内容、保留根节点与根锚点目录本身；包节点返回 `CC_FS_ERR_PROTECT`。

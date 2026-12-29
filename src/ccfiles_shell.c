@@ -87,6 +87,48 @@ CCINT32 ccfiles_create_dir(CCFiles *fs, const char *v_path)
     return CC_FS_OK;
 }
 
+// 确保节点的物理文件存在（含上级目录）；已存在则保持内容不变
+static CCINT32 fs_ensure_physical_file(CCUINT32 idx)
+{
+    CCFsNode *n = node_at(idx);
+    if (n->type != CC_FS_TYPE_FILE)
+        return CC_FS_ERR_ISDIR;
+    if (fs_is_protected(idx))
+        return CC_FS_ERR_PROTECT;
+
+    char *phys = fs_physical_dup(idx, CC_DBG_REL_TAG("文件物理路径", NULL));
+    if (!phys)
+        return CC_FS_ERR_NOSPACE;
+
+    if (fs_file_exists(phys))
+    {
+        ccalloc(phys, 0, NULL);
+        return CC_FS_OK;
+    }
+
+    char *pp = fs_strdup(phys, CC_DBG_REL_TAG("父目录物理路径", NULL));
+    CCINT32 ret = CC_FS_OK;
+    if (!pp)
+        ret = CC_FS_ERR_NOSPACE;
+    else
+    {
+        fs_dir_of(pp);
+        if (pp[0] != '\0')
+            ret = fs_mkdirs(pp);
+        ccalloc(pp, 0, NULL);
+    }
+    if (ret == CC_FS_OK)
+    {
+        FILE *fp = fopen(phys, "ab");
+        if (!fp)
+            ret = fs_result_from_errno();
+        else
+            fclose(fp);
+    }
+    ccalloc(phys, 0, NULL);
+    return ret;
+}
+
 CCINT32 ccfiles_create_file(CCFiles *fs, const char *v_path)
 {
     if (!fs || !v_path)
@@ -108,6 +150,12 @@ CCINT32 ccfiles_create_file(CCFiles *fs, const char *v_path)
         {
             fs_buf_free(&leaf);
             return CC_FS_ERR_ISDIR;
+        }
+        r = fs_ensure_physical_file(idx);
+        if (r != CC_FS_OK)
+        {
+            fs_buf_free(&leaf);
+            return r;
         }
     }
     else
@@ -252,49 +300,6 @@ CCINT32 ccfiles_remove_recursive(CCFiles *fs, const char *v_path)
     }
 
     return fs_delete_subtree_ex(idx, CCTRUE);
-}
-
-// 确保节点的物理文件存在（含上级目录）；已存在则保持内容不变。
-// cp / mv 的目标节点是纯虚拟新建，需要先落一个空文件才能打开写句柄。
-static CCINT32 fs_ensure_physical_file(CCUINT32 idx)
-{
-    CCFsNode *n = node_at(idx);
-    if (n->type != CC_FS_TYPE_FILE)
-        return CC_FS_ERR_ISDIR;
-    if (fs_is_protected(idx))
-        return CC_FS_ERR_PROTECT;
-
-    char *phys = fs_physical_dup(idx, CC_DBG_REL_TAG("文件物理路径", NULL));
-    if (!phys)
-        return CC_FS_ERR_NOSPACE;
-
-    if (fs_file_exists(phys))
-    {
-        ccalloc(phys, 0, NULL);
-        return CC_FS_OK;
-    }
-
-    char *pp = fs_strdup(phys, CC_DBG_REL_TAG("父目录物理路径", NULL));
-    CCINT32 ret = CC_FS_OK;
-    if (!pp)
-        ret = CC_FS_ERR_NOSPACE;
-    else
-    {
-        fs_dir_of(pp);
-        if (pp[0] != '\0')
-            ret = fs_mkdirs(pp);
-        ccalloc(pp, 0, NULL);
-    }
-    if (ret == CC_FS_OK)
-    {
-        FILE *fp = fopen(phys, "ab"); // 不截断：只保证存在
-        if (!fp)
-            ret = CC_FS_ERR_IO;
-        else
-            fclose(fp);
-    }
-    ccalloc(phys, 0, NULL);
-    return ret;
 }
 
 // 复制文件内容：逐块读源、直写目标；目标旧内容先截断，避免残留尾部

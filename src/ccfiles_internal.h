@@ -133,6 +133,7 @@ static inline CCUINT32 node_count(void)
 
 /* ---- 通用工具（ccfiles_utilities.c） ---- */
 CCUINT64 fs_now_seconds(void);
+CCINT32 fs_result_from_errno(void);
 char *fs_strdup(const char *s, const char *comment);
 CCINT32 fs_buf_putn(CCDyn *b, const char *s, CCUINT32 n);
 CCINT32 fs_buf_put(CCDyn *b, const char *s);

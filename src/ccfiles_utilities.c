@@ -12,8 +12,9 @@
 #include "ccfiles.h"
 #include "ccfiles_internal.h"
 
-#include <string.h>
+#include <errno.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 #include <sys/stat.h>
 
@@ -28,6 +29,17 @@
 CCUINT64 fs_now_seconds(void)
 {
     return (CCUINT64)time(NULL);
+}
+
+CCINT32 fs_result_from_errno(void)
+{
+    if (errno == ENOENT || errno == ENOTDIR)
+        return CC_FS_ERR_NOENT;
+    if (errno == EACCES || errno == EPERM)
+        return CC_FS_ERR_PERM;
+    if (errno == ENOSPC)
+        return CC_FS_ERR_NOSPACE;
+    return CC_FS_ERR_IO;
 }
 
 char *fs_strdup(const char *s, const char *comment)

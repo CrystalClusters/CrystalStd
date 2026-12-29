@@ -84,12 +84,13 @@ static void fs_test_cleanup_artifacts(const char *tmp)
         "bad_crc.pkg", "bad_trunc.pkg", "bad_off.pkg", "bad_name.pkg",
         "bad_trail.pkg", "bad_unpack.pkg", "bad_stage.pkg", "pkg.pkg",
         "longpkg.pkg", "x", "a\\b", "bslash\\evil.txt", "bslash/evil.txt",
-        "outside_j/sentinel.txt", "mvfail_src.txt", "mvfail_dst.txt"
+        "outside_j/sentinel.txt", "mvfail_src.txt", "mvfail_dst.txt",
+        "rebuild/font.ctf"
     };
     static const char *dirs[] = {
         "keepdir", "sub", "newdir", "sub2/sub", "sub2", "rtree/a", "rtree",
         "unpacked", "bad_unpacked", "bad_stage_out", "bad_trail_out",
-        "link_j", "outside_j", "bslash"
+        "link_j", "outside_j", "bslash", "rebuild"
     };
     char p[1200];
     for (CCUINT32 i = 0; i < sizeof(files) / sizeof(files[0]); i++)
@@ -1320,6 +1321,116 @@ void test_ccfiles(void)
             ccfiles_remove(fs, "/m/keepmem.txt") == CC_FS_OK,
             "事务：清理内存文件"
         );
+    }
+
+    /* ---------- 外部删除后同名文件重建 ---------- */
+    CC_CASE("FS-API-008", "外部删除后同名文件重建");
+    {
+        char rebuild_dir[1100];
+        char rebuild_file[1200];
+        CCUINT8 payload[320];
+        snprintf(rebuild_dir, sizeof(rebuild_dir), "%s/rebuild", tmp);
+        snprintf(
+            rebuild_file, sizeof(rebuild_file),
+            "%s/font.ctf", rebuild_dir
+        );
+        cchost_remove(rebuild_file);
+        cchost_remove(rebuild_dir);
+        fs_test_mkdir(rebuild_dir);
+
+        for (CCUINT32 round = 0; round < 2; round++)
+        {
+            for (CCUINT32 i = 0; i < (CCUINT32)sizeof(payload); i++)
+                payload[i] = (CCUINT8)('A' + round + (i % 26));
+
+            CCFiles *round_fs = ccfiles_create();
+            fs_expect(round_fs != NULL, "重建：创建探针");
+            if (!round_fs)
+                continue;
+
+            fs_expect(
+                ccfiles_mount(
+                    round_fs, "/rebuild", rebuild_dir, CC_FS_MOUNT_DIR
+                ) == CC_FS_OK,
+                "重建：挂载真实目录"
+            );
+            if (round > 0)
+            {
+                fs_expect(
+                    ccfiles_open(round_fs, "/rebuild/font.ctf") == CC_FS_OK,
+                    "重建：残留节点仍可打开"
+                );
+                fs_expect(
+                    ccfiles_write(
+                        round_fs, payload, 0, (CCUINT64)sizeof(payload)
+                    ) == CC_FS_ERR_NOENT,
+                    "重建：物理缺失返回 NOENT"
+                );
+            }
+
+            fs_expect(
+                ccfiles_create_file(
+                    round_fs, "/rebuild/font.ctf"
+                ) == CC_FS_OK,
+                "重建：同名创建成功"
+            );
+            fs_expect(
+                ccfiles_open(round_fs, "/rebuild/font.ctf") == CC_FS_OK,
+                "重建：打开成功"
+            );
+            fs_expect(
+                ccfiles_write(
+                    round_fs, payload, 0, (CCUINT64)sizeof(payload)
+                ) == (CCINT64)sizeof(payload),
+                "重建：写入 320 字节"
+            );
+            fs_expect(
+                ccfiles_flush(round_fs) == CC_FS_OK,
+                "重建：刷盘成功"
+            );
+            ccfiles_destroy(round_fs);
+
+            void *disk = NULL;
+            CCUINT64 disk_size = 0;
+            fs_expect(
+                cchost_read_all(rebuild_file, &disk, &disk_size) == CC_HOST_OK,
+                "重建：宿主读取成功"
+            );
+            fs_expect(
+                disk != NULL &&
+                disk_size == (CCUINT64)sizeof(payload) &&
+                memcmp(disk, payload, sizeof(payload)) == 0,
+                "重建：宿主内容与轮次一致"
+            );
+            if (disk)
+                ccalloc(disk, 0, NULL);
+
+            fs_expect(
+                cchost_remove(rebuild_file) == CC_HOST_OK,
+                "重建：宿主删除文件"
+            );
+            fs_expect(
+                cchost_remove(rebuild_dir) == CC_HOST_OK,
+                "重建：宿主删除目录"
+            );
+            if (round == 0)
+            {
+                fs_expect(
+                    cchost_mkdirs(rebuild_dir) == CC_HOST_OK,
+                    "重建：宿主重建目录"
+                );
+            }
+        }
+
+        CCFiles *cleanup = ccfiles_create();
+        if (cleanup)
+        {
+            fs_expect(
+                ccfiles_remove_recursive(cleanup, "/rebuild") == CC_FS_OK,
+                "重建：清理虚拟挂载"
+            );
+            ccfiles_destroy(cleanup);
+        }
     }
 
     /* ---------- rm -rf /：清空根内容并同步删除物理文件，保留根节点 ---------- */

@@ -12,8 +12,8 @@
 #include "ccfiles.h"
 #include "ccfiles_internal.h"
 
-#include <string.h>
 #include <stdio.h>
+#include <string.h>
 
 /* ============================================================================
  * 节点常驻读写句柄
@@ -55,15 +55,17 @@ CCINT32 fs_fh_open(CCUINT32 idx, CCBOOL want_write)
     {
         if (want_write)
         {
+            CCINT32 ret = fs_result_from_errno();
             ccalloc(phys, 0, NULL);
-            return CC_FS_ERR_IO;
+            return ret;
         }
         fp = fopen(phys, "rb");
         writable = CCFALSE;
         if (!fp)
         {
+            CCINT32 ret = fs_result_from_errno();
             ccalloc(phys, 0, NULL);
-            return CC_FS_ERR_IO;
+            return ret;
         }
     }
     ccalloc(phys, 0, NULL);
