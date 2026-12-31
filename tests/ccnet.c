@@ -75,6 +75,76 @@ static CCBOOL _wait_flag(_Atomic CCINT32 *flag, CCUINT32 time_out_us)
     return CCTRUE;
 }
 
+static void _raw_sock_close(CCNetSocket sock)
+{
+#ifdef CC_WINDOWS
+    if (sock != CC_NET_SOCK_INVALID)
+        closesocket(sock);
+#else
+    if (sock != CC_NET_SOCK_INVALID)
+        close(sock);
+#endif
+}
+
+// 用原生回环连接构造服务端主动关闭后留下的 TIME_WAIT 端点
+static CCBOOL _seed_tcp_time_wait(CCUINT16 *out_port)
+{
+    CCNetSocket listener = CC_NET_SOCK_INVALID;
+    CCNetSocket client = CC_NET_SOCK_INVALID;
+    CCNetSocket server = CC_NET_SOCK_INVALID;
+    struct sockaddr_in sa;
+    CCNetSockLen len;
+    char byte;
+    int got;
+
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sa.sin_port = 0;
+
+    listener = socket(AF_INET, SOCK_STREAM, 0);
+    if (listener == CC_NET_SOCK_INVALID)
+        return CCFALSE;
+    if (bind(listener, (struct sockaddr *)&sa, (CCNetSockLen)sizeof(sa)) != 0)
+        goto FailedtoBind;
+
+    len = (CCNetSockLen)sizeof(sa);
+    if (getsockname(listener, (struct sockaddr *)&sa, &len) != 0)
+        goto FailedtoBind;
+    if (listen(listener, 1) != 0)
+        goto FailedtoBind;
+
+    client = socket(AF_INET, SOCK_STREAM, 0);
+    if (client == CC_NET_SOCK_INVALID)
+        goto FailedtoConnect;
+    if (connect(client, (struct sockaddr *)&sa, len) != 0)
+        goto FailedtoConnect;
+
+    server = accept(listener, NULL, NULL);
+    if (server == CC_NET_SOCK_INVALID)
+        goto FailedtoAccept;
+
+    // 服务端先关闭已接受连接，客户端读到 FIN 后关闭
+    _raw_sock_close(server);
+    _raw_sock_close(listener);
+    (void)_ccnet_set_timeout(client, CCTRUE, 2000000);
+    got = recv(client, &byte, 1, 0);
+    _raw_sock_close(client);
+    if (got != 0)
+        return CCFALSE;
+
+    *out_port = (CCUINT16)ntohs(sa.sin_port);
+    ccsleep(50000);
+    return CCTRUE;
+
+FailedtoAccept:
+    _raw_sock_close(client);
+FailedtoConnect:
+    _raw_sock_close(listener);
+FailedtoBind:
+    return CCFALSE;
+}
+
 /* ------------------------------------------------------------------ TCP */
 
 static void _tcp_echo_conn(const CCNetTcpOps *ops, void *ctx, void *user)
@@ -829,6 +899,65 @@ static void _test_tcp_keepalive(void)
     CC_CASE_END();
 }
 
+static void _noop_accept(
+    const CCNetAcceptOps *ops,
+    void *ctx,
+    void *user
+);
+
+static void _listen_hold_accept(
+    const CCNetAcceptOps *ops,
+    void *ctx,
+    void *user
+)
+{
+    net_case *c = (net_case *)user;
+    CCNetAddr local;
+
+    if (ops->local(ctx, &local) == CC_NET_OK)
+        c->port = local.port;
+    c->flag_port = 1;
+    while (!atomic_load_explicit(&c->flag_stop, memory_order_acquire))
+        ccsleep(1000);
+    c->flag_server_done = 1;
+}
+
+static void _test_tcp_rebind(void)
+{
+    net_case hold;
+    net_case conflict;
+    CCNetAddr addr;
+    CCUINT16 port = 0;
+    CCINT32 rc;
+
+    CC_CASE("NET-TCP-007", "服务端关闭连接后同端口重新监听");
+    if (!_seed_tcp_time_wait(&port))
+    {
+        CC_CHECK(CCFALSE, "构造服务端 TIME_WAIT 端点");
+        CC_CASE_END();
+        return;
+    }
+    CC_CHECK(CCTRUE, "构造服务端 TIME_WAIT 端点");
+
+    _net_case_init(&hold);
+    _net_case_init(&conflict);
+    rc = ccnet_addr_parse("127.0.0.1", port, &addr);
+    CC_CHECK_EQ_I64("parse", CC_NET_OK, rc);
+
+    rc = ccnet_tcp_listen(&addr, _listen_hold_accept, &hold);
+    CC_CHECK_EQ_I64("TIME_WAIT 后重新监听", CC_NET_OK, rc);
+    CC_CHECK(_wait_flag(&hold.flag_port, 3000000), "新监听器进入入口");
+    CC_CHECK(hold.port == port, "重新监听端口一致");
+
+    rc = ccnet_tcp_listen(&addr, _noop_accept, &conflict);
+    CC_CHECK_EQ_I64("活跃监听器端口冲突", CC_NET_ERR_ADDRINUSE, rc);
+
+    hold.flag_stop = 1;
+    CC_CHECK(_wait_flag(&hold.flag_server_done, 3000000), "新监听器入口返回");
+    ccsleep(20000);
+    CC_CASE_END();
+}
+
 /* ------------------------------------------------------------------ UDP */
 
 static void _udp_echo_entry(const CCNetUdpOps *ops, void *ctx, void *user)
@@ -1220,6 +1349,7 @@ void test_ccnet(void)
     _test_tcp_multi();
     _test_tcp_reset();
     _test_tcp_keepalive();
+    _test_tcp_rebind();
     _test_udp_echo();
     _test_udp_zero();
     _test_udp_trunc();

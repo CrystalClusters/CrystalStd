@@ -118,6 +118,20 @@
 - 级别：quick
 - 代码：`tests/ccnet.c` · `CC_CASE("NET-TCP-006")`（白盒读取 socket 选项）
 
+## NET-TCP-007 服务端关闭连接后同端口重新监听
+
+- 状态：已实现
+- 前置：本机回环可用；创建一个空闲 TCP 端口。
+- 步骤：用原生 socket 在该端口建立一次回环连接；服务端先关闭已接受连接，客户端读到
+  EOF 后关闭；关闭原生监听 socket，等待回环连接收尾完成；以相同地址和端口调用
+  `ccnet_tcp_listen`；保持新监听器活跃，再次以相同地址和端口调用 `ccnet_tcp_listen`。
+- 预期：首次重新监听返回 `CC_NET_OK`；活跃监听器存在时再次监听返回
+  `CC_NET_ERR_ADDRINUSE`。
+- 真值来源：规范（`docs/ccnet.md` 7.1、9）。
+- 平台：all
+- 级别：quick
+- 代码：`tests/ccnet.c` · `CC_CASE("NET-TCP-007")`
+
 ## NET-UDP-001 UDP 回显
 
 - 状态：已实现

@@ -149,6 +149,21 @@ CCINT32 _ccnet_listen_setup(CCNetStart *start, CCNetCtx *ctx)
     if (sock == CC_NET_SOCK_INVALID)
         return _ccnet_map_os(_ccnet_last_error());
 
+#ifndef CC_WINDOWS
+    // 允许监听器在既有连接处于 TIME_WAIT 时重新绑定同一地址和端口
+    if (
+        setsockopt(
+            sock,  SOL_SOCKET,  SO_REUSEADDR,
+            (const char *)&opt,  sizeof(opt)
+        ) != 0
+    )
+    {
+        rc = _ccnet_map_os(_ccnet_last_error());
+        _ccnet_sock_close(sock);
+        return rc;
+    }
+#endif
+
     if (start->addr.family == CC_NET_AF_INET6)
     {
         if (setsockopt(
