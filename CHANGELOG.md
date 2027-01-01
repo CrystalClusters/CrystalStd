@@ -2,6 +2,11 @@
 
 每次发版在本文件顶部追加一节。
 
+## v1.1.3（2027-01-01）
+
+- 模块：ccnet。
+- 变更：TCP 监听 socket 在所有平台独占绑定同一地址和端口，活跃监听器冲突返回 `CC_NET_ERR_ADDRINUSE`；监听 socket 关闭后允许立即以相同地址和端口重新监听，不受既有连接 `TIME_WAIT` 状态妨碍；POSIX 启用 `SO_REUSEADDR` 且不启用 `SO_REUSEPORT`，Windows 启用 `SO_EXCLUSIVEADDRUSE`；新增回归测试 `NET-TCP-007`。
+
 ## v1.1.2（2026-12-29）
 
 - 模块：ccfiles。
