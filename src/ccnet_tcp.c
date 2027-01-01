@@ -149,7 +149,20 @@ CCINT32 _ccnet_listen_setup(CCNetStart *start, CCNetCtx *ctx)
     if (sock == CC_NET_SOCK_INVALID)
         return _ccnet_map_os(_ccnet_last_error());
 
-#ifndef CC_WINDOWS
+#ifdef CC_WINDOWS
+    // 独占绑定，阻止其他 socket 同时监听同一地址和端口
+    if (
+        setsockopt(
+            sock,  SOL_SOCKET,  SO_EXCLUSIVEADDRUSE,
+            (const char *)&opt,  sizeof(opt)
+        ) != 0
+    )
+    {
+        rc = _ccnet_map_os(_ccnet_last_error());
+        _ccnet_sock_close(sock);
+        return rc;
+    }
+#else
     // 允许监听器在既有连接处于 TIME_WAIT 时重新绑定同一地址和端口
     if (
         setsockopt(

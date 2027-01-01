@@ -122,9 +122,11 @@
 
 - 状态：已实现
 - 前置：本机回环可用；创建一个空闲 TCP 端口。
-- 步骤：用原生 socket 在该端口建立一次回环连接；服务端先关闭已接受连接，客户端读到
-  EOF 后关闭；关闭原生监听 socket，等待回环连接收尾完成；以相同地址和端口调用
-  `ccnet_tcp_listen`；保持新监听器活跃，再次以相同地址和端口调用 `ccnet_tcp_listen`。
+- 步骤：用原生 socket 按与库一致的平台绑定语义在该端口建立一次回环连接（POSIX 下监听
+  socket 启用 `SO_REUSEADDR`，Windows 下启用 `SO_EXCLUSIVEADDRUSE`）；服务端先关闭已接受
+  连接，客户端读到 EOF 后关闭；关闭原生监听 socket，等待回环连接收尾完成；以相同地址和
+  端口调用 `ccnet_tcp_listen`；保持新监听器活跃，再次以相同地址和端口调用
+  `ccnet_tcp_listen`。
 - 预期：首次重新监听返回 `CC_NET_OK`；活跃监听器存在时再次监听返回
   `CC_NET_ERR_ADDRINUSE`。
 - 真值来源：规范（`docs/ccnet.md` 7.1、9）。

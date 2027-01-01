@@ -536,11 +536,11 @@ typedef struct cc_net_start {
 | 关闭 | `closesocket` | `close` |
 | 发送触发 SIGPIPE | 由系统处理 | `send` / `sendto` 带 `MSG_NOSIGNAL` |
 | keepalive | `SIO_KEEPALIVE_VALS` | `SO_KEEPALIVE` + `TCP_KEEPIDLE` / `TCP_KEEPINTVL` / `TCP_KEEPCNT` |
-| TCP 监听重绑 | 平台默认绑定语义 | `bind` 前启用 `SO_REUSEADDR` |
+| TCP 监听绑定 | `bind` 前启用 `SO_EXCLUSIVEADDRUSE` | `bind` 前启用 `SO_REUSEADDR`，不启用 `SO_REUSEPORT` |
 | 超时等待 | `WSAPoll` / `select` / `SO_RCVTIMEO` | `poll` / `select` / `SO_RCVTIMEO` |
 | 错误源 | `WSAGetLastError` | `errno` |
 
-POSIX 平台的 TCP 监听 socket 在 `bind` 前启用 `SO_REUSEADDR`，允许服务端既有连接处于 `TIME_WAIT` 时以相同地址和端口重新监听；库不启用 `SO_REUSEPORT`，活跃监听器存在时端口冲突仍返回 `CC_NET_ERR_ADDRINUSE`。Windows 保持平台默认绑定语义。其余 socket 选项采用平台默认值；TCP keepalive 由库按 5.9 配置；广播、组播与缓冲区配置不包含在 `ccnet` 公共接口中。`backlog` 在 `listen` 时使用 128 的请求值，实际值由平台决定。
+所有平台的 TCP 监听 socket 在同一时间只允许一个活跃监听器独占绑定同一地址和端口，其他程序尝试绑定同一地址和端口时返回 `CC_NET_ERR_ADDRINUSE`；服务端连接收尾并关闭监听 socket 后，允许以相同地址和端口立即重新监听，不受既有连接处于 `TIME_WAIT` 的影响。POSIX 在 `bind` 前启用 `SO_REUSEADDR` 且不启用 `SO_REUSEPORT`；Windows 在 `bind` 前启用 `SO_EXCLUSIVEADDRUSE`，阻止其他 socket 抢占同一端口。其余 socket 选项采用平台默认值；TCP keepalive 由库按 5.9 配置；广播、组播与缓冲区配置不包含在 `ccnet` 公共接口中。`backlog` 在 `listen` 时使用 128 的请求值，实际值由平台决定。
 
 ### 7.2 错误映射
 
@@ -693,7 +693,7 @@ POSIX 平台的 TCP 监听 socket 在 `bind` 前启用 `SO_REUSEADDR`，允许�
 - **状态：** TCP 的 `state` 写入输出并返回 `0`；`out == NULL` 返回 `PARAM`；UDP 操作表没有 `state`；`PEER_CLOSED` 只在 TCP FIN 后出现。
 - **UDP：** 绑 `0.0.0.0:0` 后 `local` 取实际端口；零长度数据报合法；截断返回 `TRUNCATED` 且整包丢弃；超长包返回 `TOOBIG`；多对端共用一个端点。
 - **错误码：** 内存分配失败返回 `NOMEM`；fd 耗尽返回 `RESOURCE`；连接被拒、主机不可达、端口占用、解析失败分别返回 `REFUSED` / `UNREACH` / `ADDRINUSE` / `CC_NET_ERR_DNS`。
-- **绑定：** `parse("0.0.0.0", 0)` 仅监听 IPv4；`parse("::", 0)` 仅监听 IPv6（`V6ONLY = 1`）；POSIX 监听器在 `bind` 前启用 `SO_REUSEADDR`，服务端连接收尾后可以立即用相同端口重新监听；活跃监听器存在时再次监听返回 `ADDRINUSE`；backlog 请求值为 128。
+- **绑定：** `parse("0.0.0.0", 0)` 仅监听 IPv4；`parse("::", 0)` 仅监听 IPv6（`V6ONLY = 1`）；所有平台监听器独占绑定同一地址和端口，活跃监听器存在时其他程序再次监听返回 `ADDRINUSE`；服务端连接收尾并关闭监听 socket 后可以立即用相同端口重新监听，不受 `TIME_WAIT` 妨碍；backlog 请求值为 128。
 - **初始化：** `init` / `deinit` 各调用一次；重复调用为空操作；`deinit` 前所有善后线程已退出；Windows 上 `WSAStartup` / `WSACleanup` 顺序正确。
 - **压力（`--level full`）：** 大量短连接建立与入口返回；长时间空闲连接后由入口返回结束；反复创建后内存与线程数回落。
 

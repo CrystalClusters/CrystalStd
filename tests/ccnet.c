@@ -105,14 +105,37 @@ static CCBOOL _seed_tcp_time_wait(CCUINT16 *out_port)
     listener = socket(AF_INET, SOCK_STREAM, 0);
     if (listener == CC_NET_SOCK_INVALID)
         return CCFALSE;
+#ifdef CC_WINDOWS
+    {
+        int exclusive = 1;
+        if (
+            setsockopt(
+                listener,  SOL_SOCKET,  SO_EXCLUSIVEADDRUSE,
+                (const char *)&exclusive,  sizeof(exclusive)
+            ) != 0
+        )
+            goto FailedtoConnect;
+    }
+#else
+    {
+        int reuse = 1;
+        if (
+            setsockopt(
+                listener,  SOL_SOCKET,  SO_REUSEADDR,
+                (const char *)&reuse,  sizeof(reuse)
+            ) != 0
+        )
+            goto FailedtoConnect;
+    }
+#endif
     if (bind(listener, (struct sockaddr *)&sa, (CCNetSockLen)sizeof(sa)) != 0)
-        goto FailedtoBind;
+        goto FailedtoConnect;
 
     len = (CCNetSockLen)sizeof(sa);
     if (getsockname(listener, (struct sockaddr *)&sa, &len) != 0)
-        goto FailedtoBind;
+        goto FailedtoConnect;
     if (listen(listener, 1) != 0)
-        goto FailedtoBind;
+        goto FailedtoConnect;
 
     client = socket(AF_INET, SOCK_STREAM, 0);
     if (client == CC_NET_SOCK_INVALID)
@@ -141,7 +164,6 @@ FailedtoAccept:
     _raw_sock_close(client);
 FailedtoConnect:
     _raw_sock_close(listener);
-FailedtoBind:
     return CCFALSE;
 }
 
